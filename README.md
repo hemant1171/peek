@@ -75,6 +75,23 @@ My own first test was wrong in the same way the rules were. It measured each str
 *total* wins, which hides a strategy that wins every match it plays — it is now per-strategy win
 rate, which is what [`test/engine.test.mjs`](test/engine.test.mjs) asserts on.
 
+## Built for a table with a queue at it
+
+Judging includes a Senior Events Manager, so the booth details are not an afterthought:
+
+- **Static page.** The rules run in the browser, so after the first load there is no server to
+  lose on conference wifi.
+- **One keyboard, two players.** Nothing to pair, install or sign into.
+- **Sixty seconds a round**, so the queue moves.
+- **A streak board**, not a high-score table. What a queue wants to beat is the pair currently
+  holding the table, and a streak says that in one number. Three initials, kept in
+  `localStorage`, so a cabinet survives a refresh between shifts.
+- **Attract loop.** A machine nobody has touched for 45 seconds returns to the title card and
+  clears the score, so the next pair does not inherit the last pair's game.
+- **Focus guard.** A stray click at a booth steals focus and leaves a key stuck down, which is
+  worse than a dropped round. Losing focus pulls both players back into cover.
+- `R` resets the score without a reload.
+
 ## Running it
 
 ```bash

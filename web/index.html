@@ -99,6 +99,14 @@
   @keyframes pulse { 0%, 100% { opacity: .35 } 50% { opacity: 1 } }
   .veil .tri { margin-top: 20px; text-align: left; }
   .win1 { color: var(--blue); } .win2 { color: var(--orange); }
+  .board { margin-top: 22px; font-family: var(--mono); font-size: 13px; color: var(--dim);
+           display: flex; flex-direction: column; gap: 4px; align-items: center; }
+  .board .hd { color: var(--faint); letter-spacing: .14em; margin-bottom: 4px; }
+  .board .row { display: flex; gap: 14px; }
+  .board .row b { color: var(--text); font-weight: 500; }
+  .entry { margin-top: 20px; font-family: var(--mono); }
+  .entry .ini { font-size: 40px; letter-spacing: .3em; color: var(--text); }
+  .entry .hint { color: var(--faint); font-size: 13px; margin-top: 6px; }
 </style>
 </head>
 <body>
@@ -107,6 +115,7 @@
     <h1>Peek <span>sixty seconds, one angle, one meter</span></h1>
     <div class="clock" id="clock">60.0</div>
     <div class="score" id="score">rounds <b>0</b>–<b>0</b></div>
+    <div class="score" id="streak"></div>
   </header>
 
   <div class="meter">
@@ -153,6 +162,7 @@
       <div><b>SWING</b>out 0.3s to 1.0s</div>
       <div><b>HOLD</b>out 1.0s to 2.6s</div>
     </div>
+    <div class="board" id="board"></div>
     <div class="cta" id="cta">PRESS A OR L TO START</div>
   </div>
 </div>
@@ -175,6 +185,34 @@ let wins = { p1: 0, p2: 0 };
 let seenTrades = 0;
 let feed = [];
 let idleSince = performance.now();
+let streak = { who: null, n: 0 };
+let entering = null; // { who, n, letters } while a record holder types initials
+
+// ------------------------------------------------------------ the board
+/**
+ * A booth board is a win streak, not a high score: the thing a queue wants to
+ * beat is the pair currently holding the table, and a streak says that in one
+ * number. Kept in localStorage so a cabinet survives a refresh between shifts.
+ */
+const BOARD_KEY = "peek:board";
+const loadBoard = () => {
+  try { return JSON.parse(localStorage.getItem(BOARD_KEY)) || []; } catch { return []; }
+};
+const saveBoard = (b) => {
+  try { localStorage.setItem(BOARD_KEY, JSON.stringify(b.slice(0, 5))); } catch { /* private mode */ }
+};
+function makesBoard(n) {
+  const b = loadBoard();
+  return n >= 2 && (b.length < 5 || n > b[b.length - 1].n);
+}
+function renderBoard() {
+  const b = loadBoard();
+  $("board").innerHTML = b.length
+    ? `<div class="hd">LONGEST STREAKS</div>` +
+      b.map((r, i) => `<div class="row"><span>${i + 1}</span><b>${r.ini}</b>` +
+        `<span class="win${r.who === "p1" ? 1 : 2}">${r.n} in a row</span></div>`).join("")
+    : "";
+}
 
 // --------------------------------------------------------------- the loop
 /**
@@ -264,7 +302,17 @@ function start() {
 }
 
 function finish() {
-  if (game.winner) wins[game.winner]++;
+  if (game.winner) {
+    wins[game.winner]++;
+    // A streak that just ended is the one worth recording, not the live one.
+    if (streak.who && streak.who !== game.winner && makesBoard(streak.n)) {
+      askInitials(streak.who, streak.n);
+    }
+    streak = streak.who === game.winner ? { who: game.winner, n: streak.n + 1 } : { who: game.winner, n: 1 };
+    $("streak").innerHTML = streak.n > 1
+      ? `<span class="win${streak.who === "p1" ? 1 : 2}">${streak.n} in a row</span>`
+      : "";
+  }
   $("score").innerHTML = `rounds <b>${wins.p1}</b>–<b>${wins.p2}</b>`;
   const w = game.winner;
   $("veil-h").innerHTML = w
@@ -277,8 +325,35 @@ function finish() {
       ? "Pushed clean off the meter before the clock ran out."
       : "Ahead when the sixty seconds ran out.";
   $("cta").textContent = "PRESS A OR L TO PLAY AGAIN";
+  // askInitials() has already taken over the board area; redrawing the list
+  // here wiped the entry prompt while still accepting the keystrokes, so a
+  // player typed into nothing.
+  if (!entering) renderBoard();
   $("veil").classList.remove("off");
   idleSince = performance.now();
+}
+
+/** Three letters, typed on the same keyboard the game is played on. */
+function askInitials(who, n) {
+  entering = { who, n, letters: "" };
+  $("board").innerHTML = `<div class="entry"><div class="ini" id="ini">_ _ _</div>` +
+    `<div class="hint">${n} in a row — type three letters, then Enter</div></div>`;
+}
+function typeInitial(ch) {
+  if (!entering) return;
+  if (ch === "Backspace") entering.letters = entering.letters.slice(0, -1);
+  else if (/^[a-z]$/.test(ch) && entering.letters.length < 3) entering.letters += ch.toUpperCase();
+  else if (ch === "Enter" && entering.letters.length) {
+    const b = loadBoard();
+    b.push({ ini: entering.letters.padEnd(3, "."), who: entering.who, n: entering.n });
+    b.sort((x, y) => y.n - x.n);
+    saveBoard(b);
+    entering = null;
+    renderBoard();
+    return;
+  }
+  const el = $("ini");
+  if (el) el.textContent = entering.letters.padEnd(3, "_").split("").join(" ");
 }
 
 /** A booth machine nobody is touching goes back to the title card by itself. */
@@ -289,13 +364,21 @@ function watchIdle() {
       " Lean out to take the angle; the meter runs to whoever owns it.";
     $("cta").textContent = "PRESS A OR L TO START";
     wins = { p1: 0, p2: 0 };
+    // An unfinished entry must not block the next pair from starting.
+    if (entering && makesBoard(entering.n)) typeInitial("Enter");
+    entering = null;
+    streak = { who: null, n: 0 };
+    $("streak").innerHTML = "";
     $("score").innerHTML = "rounds <b>0</b>–<b>0</b>";
+    renderBoard();
   }
   setTimeout(watchIdle, 2000);
 }
 
 // ---------------------------------------------------------------- input
 addEventListener("keydown", (e) => {
+  // Initials come first: at a booth the A and L keys are also letters.
+  if (entering) { e.preventDefault(); typeInitial(e.key === "Enter" || e.key === "Backspace" ? e.key : e.key.toLowerCase()); return; }
   const k = e.key.toLowerCase();
   if (k === "r") { wins = { p1: 0, p2: 0 }; $("score").innerHTML = "rounds <b>0</b>–<b>0</b>"; return; }
   if (k !== KEYS.p1 && k !== KEYS.p2) return;
@@ -317,6 +400,7 @@ addEventListener("blur", () => { held = { p1: false, p2: false }; });
 
 raf = requestAnimationFrame(frame);
 watchIdle();
+renderBoard();
 
 // Exposed so a headless check can drive a real round through the real page.
 globalThis.PEEK = { get game() { return game; }, held, start, CFG };
