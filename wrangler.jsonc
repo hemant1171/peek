@@ -1,0 +1,8 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "peek",
+  "compatibility_date": "2026-08-22",
+  // Static only: the rules run in the player's browser, so there is no server
+  // to be the single point of failure at a booth with bad conference wifi.
+  "assets": { "directory": "./web" }
+}

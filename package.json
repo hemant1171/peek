@@ -1,0 +1,19 @@
+{
+  "name": "peek",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A sixty-second duel over one angle, with its balance measured instead of guessed.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "build": "cp src/engine.js web/engine.js",
+    "test": "npm run build && node --test \"test/engine.test.mjs\"",
+    "balance": "node tools/balance.mjs 25",
+    "sweep": "node tools/sweep.mjs",
+    "dev": "npm run build && npx serve web",
+    "deploy": "npm run build && npx wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

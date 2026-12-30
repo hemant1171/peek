@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PEEK — a sixty-second duel over one angle</title>
+<style>
+  :root {
+    --bg: #07080c; --card: #0e1017; --line: #1c2030;
+    --blue: #3da9fc; --orange: #ff8a3d;
+    --dim: #8b94a8; --faint: #4e5668; --text: #e7ebf3;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+    display: flex; flex-direction: column; align-items: center;
+    padding: 20px; gap: 16px; overflow: hidden;
+  }
+  .wrap { width: min(1280px, 100%); flex: 1; min-height: 0;
+          display: flex; flex-direction: column; gap: 14px; }
+
+  header { display: flex; align-items: baseline; justify-content: space-between; }
+  h1 { font-size: 17px; letter-spacing: .14em; text-transform: uppercase; margin: 0; }
+  h1 span { color: var(--faint); letter-spacing: 0; text-transform: none; font-weight: 400; margin-left: 10px; }
+  .clock { font-family: var(--mono); font-size: 28px; font-variant-numeric: tabular-nums; }
+  .clock.low { color: var(--orange); }
+  .score { font-family: var(--mono); color: var(--dim); font-size: 14px; }
+  .score b { color: var(--text); }
+
+  /* ---------------------------------------------------------- the meter */
+  .meter { position: relative; height: 72px; background: var(--card);
+           border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .meter .fill { position: absolute; top: 0; bottom: 0; left: 50%; width: 0;
+                 transition: width .09s linear, left .09s linear; }
+  .meter .mid { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px;
+                background: var(--line); }
+  .meter .num { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+                font-family: var(--mono); font-size: 15px; font-variant-numeric: tabular-nums;
+                color: var(--text); background: rgba(7, 8, 12, .82); border: 1px solid var(--line);
+                border-radius: 999px; padding: 3px 12px; }
+
+  /* --------------------------------------------------------- the players */
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .pair { flex: 1; min-height: 0; }
+  .p { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+       padding: 20px; display: flex; flex-direction: column; gap: 12px; min-height: 180px; }
+  .p.out { border-color: currentColor; }
+  .p1 { color: var(--blue); } .p2 { color: var(--orange); }
+  .p .top { display: flex; align-items: baseline; justify-content: space-between; }
+  .p .who { font-weight: 650; letter-spacing: .1em; text-transform: uppercase; font-size: 13px; }
+  .p .key { font-family: var(--mono); font-size: 12px; color: var(--faint); }
+  .p .state { font-family: var(--mono); font-size: clamp(22px, 3.2vw, 40px); color: var(--text);
+               letter-spacing: .04em; }
+  /* The live read of the current matchup, so the triangle is learned by
+     playing rather than by reading the cards at the bottom. */
+  .p .matchup { margin-top: auto; font-family: var(--mono); font-size: 13px;
+                color: var(--faint); min-height: 20px; letter-spacing: .04em; }
+  .p .matchup b { color: var(--text); font-weight: 500; }
+  .p .matchup .bad { color: var(--orange); }
+  .p .state.cover { color: var(--faint); }
+  .p .why { font-size: 13px; color: var(--dim); min-height: 40px; }
+  .bar { height: 8px; border-radius: 4px; background: #171b27; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: currentColor;
+           transition: width .06s linear; }
+  .p.stale .state { color: var(--orange); }
+  .p.scram .state { opacity: .55; }
+
+  /* ---------------------------------------------------------- the rules */
+  .tri { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  @media (max-width: 720px) {
+    body { padding: 12px; }
+    .pair, .tri { grid-template-columns: 1fr; }
+    .pair { flex: none; }
+    .p { min-height: 0; }
+    .clock { font-size: 22px; }
+    h1 span { display: none; }
+  }
+  .tri div { background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+             padding: 10px 12px; font-size: 13px; color: var(--dim); }
+  .tri b { color: var(--text); font-family: var(--mono); font-size: 12px;
+           letter-spacing: .08em; display: block; margin-bottom: 2px; }
+
+  .feed { font-family: var(--mono); font-size: 12.5px; color: var(--dim);
+          min-height: 58px; display: flex; flex-direction: column; gap: 3px; }
+  .feed .w1 { color: var(--blue); } .feed .w2 { color: var(--orange); }
+
+  /* --------------------------------------------------------- the overlay */
+  .veil { position: fixed; inset: 0; background: rgba(7, 8, 12, .94);
+          display: flex; align-items: center; justify-content: center; z-index: 10; }
+  .veil.off { display: none; }
+  .veil .box { width: min(760px, 92%); text-align: center; }
+  .veil h2 { font-size: 44px; margin: 0 0 6px; letter-spacing: -.02em; }
+  .veil p { color: var(--dim); margin: 6px 0; }
+  .veil .cta { margin-top: 22px; font-family: var(--mono); color: var(--text);
+               letter-spacing: .1em; animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { opacity: .35 } 50% { opacity: 1 } }
+  .veil .tri { margin-top: 20px; text-align: left; }
+  .win1 { color: var(--blue); } .win2 { color: var(--orange); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Peek <span>sixty seconds, one angle, one meter</span></h1>
+    <div class="clock" id="clock">60.0</div>
+    <div class="score" id="score">rounds <b>0</b>–<b>0</b></div>
+  </header>
+
+  <div class="meter">
+    <div class="mid"></div>
+    <div class="fill" id="fill"></div>
+    <div class="num" id="num">0</div>
+  </div>
+
+  <div class="pair">
+    <div class="p p1" id="c1">
+      <div class="top"><span class="who">Blue</span><span class="key">hold&nbsp;&nbsp;A</span></div>
+      <div class="matchup" id="m1"></div>
+      <div class="state cover" id="s1">IN COVER</div>
+      <div class="bar"><i id="b1"></i></div>
+      <div class="why" id="w1">Hold the key to lean out. Let go to pull back.</div>
+    </div>
+    <div class="p p2" id="c2">
+      <div class="top"><span class="who">Orange</span><span class="key">hold&nbsp;&nbsp;L</span></div>
+      <div class="matchup" id="m2"></div>
+      <div class="state cover" id="s2">IN COVER</div>
+      <div class="bar"><i id="b2"></i></div>
+      <div class="why" id="w2">Hold the key to lean out. Let go to pull back.</div>
+    </div>
+  </div>
+
+  <div class="tri">
+    <div><b>JIGGLE &rarr; beats SWING</b>A peek that is gone before they can track it.</div>
+    <div><b>SWING &rarr; beats HOLD</b>You arrive already aimed at someone who has stopped moving.</div>
+    <div><b>HOLD &rarr; beats JIGGLE</b>If they never commit, the space is yours.</div>
+  </div>
+
+  <div class="feed" id="feed"></div>
+</div>
+
+<div class="veil" id="veil">
+  <div class="box">
+    <h2 id="veil-h">PEEK</h2>
+    <p id="veil-p">Two players, one keyboard. <b>Blue holds A</b>, <b>Orange holds L</b>.
+      Lean out to take the angle; the meter runs to whoever owns it.</p>
+    <p>Stay out too long and the angle goes stale — it stops paying and you lose the next duel.
+      Lean back out before you have properly reset and you lose it too.</p>
+    <div class="tri">
+      <div><b>JIGGLE</b>out under 0.3s</div>
+      <div><b>SWING</b>out 0.3s to 1.0s</div>
+      <div><b>HOLD</b>out 1.0s to 2.6s</div>
+    </div>
+    <div class="cta" id="cta">PRESS A OR L TO START</div>
+  </div>
+</div>
+
+<script type="module">
+import { CFG, BEATS, createGame, setOut, step, band, scrambling } from "./engine.js";
+
+/** What the player in `b` currently wins against and loses to. */
+const LOSES_TO = Object.fromEntries(Object.entries(BEATS).map(([win, lost]) => [lost, win]));
+
+const $ = (id) => document.getElementById(id);
+const KEYS = { p1: "a", p2: "l" };
+const LABEL = { jiggle: "JIGGLE", swing: "SWING", hold: "HOLD", stale: "OVER-EXTENDED" };
+
+let game = null;
+let raf = null;
+let last = 0;
+let held = { p1: false, p2: false };
+let wins = { p1: 0, p2: 0 };
+let seenTrades = 0;
+let feed = [];
+let idleSince = performance.now();
+
+// --------------------------------------------------------------- the loop
+/**
+ * The page owns the clock and the keyboard. It owns no rules: every decision
+ * comes from engine.js, which is the same module the balance tests drive at a
+ * fake clock. Nothing here can make the game behave differently from what was
+ * measured.
+ */
+function frame(now) {
+  raf = requestAnimationFrame(frame);
+  if (!game || !game.running) return;
+  const t = now - game.epoch;
+  setOut(game, "p1", held.p1, t);
+  setOut(game, "p2", held.p2, t);
+  step(game, t, Math.min(50, now - last));
+  last = now;
+  render(t);
+  if (!game.running) finish();
+}
+
+function render(t) {
+  const pct = (game.control / CFG.winAt) * 50; // -50..50 either side of centre
+  const fill = $("fill");
+  fill.style.left = pct >= 0 ? "50%" : `${50 + pct}%`;
+  fill.style.width = `${Math.abs(pct)}%`;
+  fill.style.background = game.control >= 0 ? "var(--blue)" : "var(--orange)";
+  $("num").textContent = Math.round(game.control);
+
+  const left = Math.max(0, game.endsAt - t) / 1000;
+  const clock = $("clock");
+  clock.textContent = left.toFixed(1);
+  clock.classList.toggle("low", left <= 10);
+
+  for (const who of ["p1", "p2"]) {
+    const n = who === "p1" ? 1 : 2;
+    const p = game[who];
+    const card = $(`c${n}`);
+    const b = p.out ? band(game, who, t) : null;
+    const scram = scrambling(game, who, t);
+    $(`s${n}`).textContent = p.out ? LABEL[b] : "IN COVER";
+    $(`s${n}`).className = `state${p.out ? "" : " cover"}`;
+    card.className = `p p${n}${p.out ? " out" : ""}${b === "stale" ? " stale" : ""}${scram ? " scram" : ""}`;
+    // The bar shows how far through the exposure window they are, so a player
+    // can see the angle going stale instead of being told about it afterwards.
+    const age = t - p.since;
+    $(`b${n}`).style.width = p.out
+      ? `${Math.min(100, (age / CFG.overextendMs) * 100)}%`
+      : `${Math.min(100, ((t - p.hidSince) / CFG.settleMs) * 100)}%`;
+    $(`m${n}`).innerHTML = !p.out
+      ? ""
+      : scram
+        ? '<span class="bad">NOT SET — loses to everything</span>'
+        : b === "stale"
+          ? '<span class="bad">STALE — loses to everything</span>'
+          : `beats <b>${LABEL[BEATS[b]]}</b> &nbsp;·&nbsp; loses to <b>${LABEL[LOSES_TO[b]]}</b>`;
+    $(`w${n}`).textContent = p.out
+      ? scram
+        ? "Back out too soon — you lose any duel until you are set."
+        : b === "stale"
+          ? "The angle has gone stale. Pull back: it is costing you and it loses duels."
+          : "Holding the angle."
+      : t - p.hidSince < CFG.settleMs
+        ? "Resetting."
+        : "Set. Peek whenever you like.";
+  }
+
+  while (seenTrades < game.events.length) {
+    const e = game.events[seenTrades++];
+    if (e.type !== "trade") continue;
+    const n = e.winner === "p1" ? 1 : 2;
+    feed.unshift(`<span class="w${n}">${n === 1 ? "BLUE" : "ORANGE"}</span> took the trade` +
+      (e.punish ? " — punished a settled hold" : ""));
+    feed = feed.slice(0, 3);
+    $("feed").innerHTML = feed.map((f) => `<div>${f}</div>`).join("");
+  }
+}
+
+// ------------------------------------------------------------ round state
+function start() {
+  seenTrades = 0;
+  feed = [];
+  $("feed").innerHTML = "";
+  game = createGame(0);
+  game.epoch = performance.now();
+  last = game.epoch;
+  $("veil").classList.add("off");
+}
+
+function finish() {
+  if (game.winner) wins[game.winner]++;
+  $("score").innerHTML = `rounds <b>${wins.p1}</b>–<b>${wins.p2}</b>`;
+  const w = game.winner;
+  $("veil-h").innerHTML = w
+    ? `<span class="win${w === "p1" ? 1 : 2}">${w === "p1" ? "BLUE" : "ORANGE"}</span> TAKES IT`
+    : "DEAD EVEN";
+  const how = game.events.at(-1);
+  $("veil-p").textContent = !w
+    ? "Neither of you moved the meter. Somebody has to peek."
+    : how?.how === "control"
+      ? "Pushed clean off the meter before the clock ran out."
+      : "Ahead when the sixty seconds ran out.";
+  $("cta").textContent = "PRESS A OR L TO PLAY AGAIN";
+  $("veil").classList.remove("off");
+  idleSince = performance.now();
+}
+
+/** A booth machine nobody is touching goes back to the title card by itself. */
+function watchIdle() {
+  if (game && !game.running && performance.now() - idleSince > 45_000) {
+    $("veil-h").textContent = "PEEK";
+    $("veil-p").innerHTML = "Two players, one keyboard. <b>Blue holds A</b>, <b>Orange holds L</b>." +
+      " Lean out to take the angle; the meter runs to whoever owns it.";
+    $("cta").textContent = "PRESS A OR L TO START";
+    wins = { p1: 0, p2: 0 };
+    $("score").innerHTML = "rounds <b>0</b>–<b>0</b>";
+  }
+  setTimeout(watchIdle, 2000);
+}
+
+// ---------------------------------------------------------------- input
+addEventListener("keydown", (e) => {
+  const k = e.key.toLowerCase();
+  if (k === "r") { wins = { p1: 0, p2: 0 }; $("score").innerHTML = "rounds <b>0</b>–<b>0</b>"; return; }
+  if (k !== KEYS.p1 && k !== KEYS.p2) return;
+  e.preventDefault();
+  const who = k === KEYS.p1 ? "p1" : "p2";
+  // The press that starts the round also counts as leaning out. Swallowing it
+  // means the player who started the game is in cover without knowing it.
+  if (!game || !game.running) start();
+  held[who] = true;
+});
+addEventListener("keyup", (e) => {
+  const k = e.key.toLowerCase();
+  if (k === KEYS.p1) held.p1 = false;
+  if (k === KEYS.p2) held.p2 = false;
+});
+// A booth cabinet loses focus to a stray click; a stuck key is worse than a
+// dropped round, so anything that takes focus away pulls both players back in.
+addEventListener("blur", () => { held = { p1: false, p2: false }; });
+
+raf = requestAnimationFrame(frame);
+watchIdle();
+
+// Exposed so a headless check can drive a real round through the real page.
+globalThis.PEEK = { get game() { return game; }, held, start, CFG };
+</script>
+</body>
+</html>
